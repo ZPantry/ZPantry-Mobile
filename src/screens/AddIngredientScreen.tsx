@@ -19,6 +19,7 @@ import { colors } from "@/constants/colors";
 import { useToast } from "@/context/ToastContext";
 import { getFriendlyErrorMessage } from "@/utils/localize";
 import AllergyConflictBanner, { isAllergyConflictMessage } from "@/components/AllergyConflictBanner";
+import HelpButton from "@/components/HelpButton";
 
 const storageOptions = [
   { label: "Ngăn mát", value: "fridge" },
@@ -90,9 +91,9 @@ export default function AddIngredientScreen() {
   return <SafeAreaView edges={["left", "right", "bottom"]} style={{ flex: 1, backgroundColor: colors.background }}><KeyboardSafeView>
     <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.primary} />}
       contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24, maxWidth: 720, width: "100%", alignSelf: "center" }}>
-      <View style={{ gap: 6 }}>
-        <Text style={{ color: colors.text, fontSize: 26, fontWeight: "700" }}>Thêm thực phẩm</Text>
-        <Text style={{ color: colors.muted, lineHeight: 22 }}>Chọn nhiều nguyên liệu, điều chỉnh lượng rồi lưu một lần.</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Text style={{ flex: 1, color: colors.text, fontSize: 26, fontWeight: "700" }}>Thêm thực phẩm</Text>
+        <HelpButton title="Thêm thực phẩm" lines={["Chọn nhiều nguyên liệu, điều chỉnh lượng rồi lưu một lần.", "Nếu nguyên liệu đã có trong tủ, số lượng này sẽ thay thế số lượng hiện tại."]} />
       </View>
       <SearchBar placeholder="Tìm nguyên liệu" value={search} onChangeText={setSearch} />
       {loading && !loaded ? <ActivityIndicator color={colors.primary} /> : null}
@@ -150,7 +151,6 @@ export default function AddIngredientScreen() {
         <AppInput accessibilityLabel={`Ghi chú ${d.ingredient.name}`} placeholder="Ghi chú (không bắt buộc)" placeholderTextColor={colors.muted} value={d.note} onChangeText={note => patch(d.ingredient.id, { note })} editable={!saving} />
       </View>;
       })}
-      {drafts.length ? <Text style={{ color: colors.muted, lineHeight: 21 }}>Nếu nguyên liệu đã có trong tủ, số lượng này sẽ thay thế số lượng hiện tại.</Text> : null}
       {!loaded && !loading ? <PrimaryButton title="Tải lại danh mục" onPress={load} variant="soft" /> : null}
     </ScrollView>
     <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderTopWidth: 1, borderColor: colors.line, backgroundColor: colors.surface }}>

@@ -7,6 +7,7 @@ import type { ComponentProps } from "react";
 import ScrollView from "@/components/ScreenScrollView";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "@/constants/colors";
+import HelpButton from "@/components/HelpButton";
 import type { RootStackParamList } from "@/types";
 
 export default function QuickAddScreen() {
@@ -14,8 +15,10 @@ export default function QuickAddScreen() {
   return <SafeAreaView edges={["left", "right", "bottom"]} style={{ flex: 1, backgroundColor: colors.background }}>
     <ScrollView contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: "100%", alignSelf: "center" }}>
 
-      <Text style={{ color: colors.text, fontSize: 26, fontWeight: "700" }}>Thêm nhanh</Text>
-      <Text style={{ color: colors.muted, lineHeight: 22 }}>Chọn cách nhập thực phẩm. Bạn luôn được kiểm tra thông tin trước khi lưu vào tủ.</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Text style={{ flex: 1, color: colors.text, fontSize: 26, fontWeight: "700" }}>Thêm nhanh</Text>
+        <HelpButton title="Thêm nhanh" lines={["Chọn cách nhập thực phẩm. Bạn luôn được kiểm tra thông tin trước khi lưu vào tủ."]} />
+      </View>
       <View style={{ backgroundColor: colors.dark, padding: 20, borderRadius: 20, gap: 10 }}>
         <Text style={{ color: colors.onDark, fontSize: 20, fontWeight: "700" }}>Căn bếp gọn, bữa ăn đủ đầy</Text>
         <Text style={{ color: colors.onDarkMuted, lineHeight: 22 }}>Nhập một lần, kiểm tra từng nguyên liệu và dùng ngay để lên thực đơn.</Text>
@@ -32,8 +35,8 @@ function AddMethod({ title, description, icon, badge, onPress }: { title: string
     <View style={{ flex: 1, gap: 6 }}>
       {badge ? <Text style={{ color: colors.success, fontSize: 11, fontWeight: "600" }}>{badge}</Text> : null}
       <Text style={{ color: colors.dark, fontSize: 16, fontWeight: "700" }}>{title}</Text>
-      <Text style={{ color: colors.muted, lineHeight: 20, fontSize: 13 }}>{description}</Text>
     </View>
+    <HelpButton title={title} lines={[description]} />
     <MaterialCommunityIcons name="chevron-right" size={22} color={colors.muted} />
   </Pressable>;
 }

@@ -22,6 +22,7 @@ import { getIngredientQuantityStep } from "@/utils/ingredientQuantity";
 import AllergyConflictBanner, { isAllergyConflictMessage } from "@/components/AllergyConflictBanner";
 import { useQuotaWarning } from "@/hooks/useQuotaWarning";
 import { analyticsApi } from "@/api/analytics";
+import HelpButton from "@/components/HelpButton";
 import { profileApi, type FoodAllergen, allergens as allergenOptions } from "@/api/profile";
 import { canonicalUnit, defaultQuantityForUnit, unitOptions } from "@/utils/units";
 
@@ -210,8 +211,15 @@ export default function PantryImportScreen() {
   return <SafeAreaView edges={["left", "right", "bottom"]} style={{ flex: 1, backgroundColor: colors.background }}><KeyboardSafeView>
     <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 22, paddingBottom: 48, gap: 18, maxWidth: 720, width: "100%", alignSelf: "center" }}>
-      <Text style={{ color: colors.text, fontWeight: "700", fontSize: 26 }}>{method === "MENU" ? "Thêm bằng thực đơn" : "Thêm nguyên liệu từ ảnh"}</Text>
-      <Text style={{ color: colors.muted, lineHeight: 22 }}>1. {method === "MENU" ? "Chọn món" : "Chụp hoặc chọn ảnh"}  →  2. Kiểm tra  →  3. Lưu vào tủ</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Text style={{ flex: 1, color: colors.text, fontWeight: "700", fontSize: 26 }}>{method === "MENU" ? "Thêm bằng thực đơn" : "Thêm nguyên liệu từ ảnh"}</Text>
+        <HelpButton title="Cách hoạt động" lines={[
+          method === "MENU" ? "1. Chọn món trong thực đơn." : "1. Chụp hoặc chọn ảnh.",
+          "2. Kiểm tra nguyên liệu, số lượng và đơn vị.",
+          "3. Lưu vào tủ.",
+          "Cùng đơn vị trong tủ: số lượng được cộng dồn. Khác đơn vị: lưu thành dòng riêng, không quy đổi để tránh sai. Bạn có thể đặt hạn sử dụng trong chi tiết tủ sau khi lưu."
+        ]} />
+      </View>
       {method === "MENU" ? <>
         <Text style={{ color: colors.text }}>Ngày thực đơn</Text>
         <DateField label="Ngày thực đơn" value={menuDate} onChange={setMenuDate} disabled={busy || rows !== null} />
@@ -246,11 +254,9 @@ export default function PantryImportScreen() {
           })}
         </View>
       </View>
-      <View style={{ backgroundColor: colors.card, padding: 18, borderRadius: 20, gap: 6, borderWidth: 1, borderColor: colors.line }}>
-        <Text style={{ color: colors.text, fontWeight: "700", fontSize: 17 }}>Một ảnh, nhiều nguyên liệu</Text>
-        <Text style={{ color: colors.muted, lineHeight: 21 }}>{source === "RECEIPT"
-          ? "Giữ nguyên toàn bộ tên và số lượng, không bị cắt mép. JPG, PNG, WEBP · tối đa 10 MB."
-          : "Chụp rõ, đủ sáng. Một ảnh có thể chứa nhiều nguyên liệu. JPG, PNG, WEBP · tối đa 10 MB."}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <Text style={{ flex: 1, color: colors.text, fontWeight: "700", fontSize: 17 }}>Một ảnh, nhiều nguyên liệu</Text>
+        <HelpButton title="Chụp ảnh thế nào" lines={[source === "RECEIPT" ? "Giữ nguyên toàn bộ tên và số lượng, không bị cắt mép. JPG, PNG, WEBP · tối đa 10 MB." : "Chụp rõ, đủ sáng. Một ảnh có thể chứa nhiều nguyên liệu. JPG, PNG, WEBP · tối đa 10 MB."]} />
       </View>
       {image ? <Image source={{ uri: image.uri }} resizeMode="contain" style={{ height: 210, borderRadius: 18, backgroundColor: colors.card }} /> :
         null}
@@ -269,8 +275,10 @@ export default function PantryImportScreen() {
         <View style={{ flexDirection: "row", gap: 10 }}><Action soft label={feedbackSent === "LIKE" ? "Đã thích" : "Hữu ích"} disabled={!!feedbackSent} onPress={() => sendFeedback("LIKE")} /><Action soft label={feedbackSent === "DISLIKE" ? "Đã gửi góp ý" : "Chưa đúng"} disabled={!!feedbackSent} onPress={() => sendFeedback("DISLIKE")} /></View>
       </View> : null}
       {rows !== null ? <>
-        <Text style={{ color: colors.text, fontSize: 21, fontWeight: "700" }}>Kiểm tra {rows.length} nguyên liệu</Text>
-        <Text style={{ color: colors.muted, lineHeight: 22 }}>Kết quả có thể chưa chính xác. Chọn đúng nguyên liệu, số lượng và đơn vị; bỏ các dòng không cần lưu.</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text style={{ flex: 1, color: colors.text, fontSize: 21, fontWeight: "700" }}>Kiểm tra {rows.length} nguyên liệu</Text>
+          <HelpButton title="Kiểm tra nguyên liệu" lines={["Kết quả có thể chưa chính xác. Chọn đúng nguyên liệu, số lượng và đơn vị; bỏ các dòng không cần lưu."]} />
+        </View>
         {rows.some(row => allergyConflicts(row).length > 0) ? <AllergyConflictBanner message={`${rows.filter(row => allergyConflicts(row).length > 0).length} nguyên liệu chứa chất gây dị ứng theo hồ sơ của bạn. Bỏ hoặc đổi các dòng màu đỏ trước khi lưu.`} /> : null}
         {rows.map((r) => {
           const pendingConfirmation = needsConfirmation(r);
@@ -336,7 +344,6 @@ export default function PantryImportScreen() {
           </View>
         </View>;
         })}
-        <Text style={{ color: colors.primary, lineHeight: 22 }}>Nếu nguyên liệu đã có cùng đơn vị trong tủ, số lượng sẽ được cộng dồn. Khác đơn vị sẽ được lưu thành dòng riêng để không quy đổi sai. Bạn có thể đặt hạn sử dụng trong chi tiết tủ sau khi lưu.</Text>
         <Action label={busy ? "Đang lưu…" : `Xác nhận lưu ${rows.length} nguyên liệu`} onPress={confirm} disabled={busy || !rows.length || rows.some(row => allergyConflicts(row).length > 0)} />
         <Action label="Chỉnh lại nguồn nhập" soft disabled={busy} onPress={() => { setRows(null); setEditing(null); setError(""); setWarnings([]); setAttemptedConfirm(false); }} />
       </> : null}
