@@ -160,10 +160,15 @@ export default function LoginScreen() {
       const address = email.trim();
       const response = await authApi.register({ fullName: fullName.trim(), email: address, password });
       if (!OTP_VERIFICATION_ENABLED) {
-        // Account is already confirmed on the server; sign in directly with the credentials just entered.
-        const session = await authApi.login({ email: address, password });
+        // Account is already confirmed on the server. Return to sign-in; flag the account as new so its
+        // first successful login opens the health-profile step.
         await authStorage.markNewAccount(address);
-        await signIn(session, rememberMe);
+        setEmail(address);
+        setPassword("");
+        setConfirmPassword("");
+        setAcceptedTerms(false);
+        setMode("login");
+        setSuccessMessage(response.message || "Đăng ký thành công. Vui lòng đăng nhập.");
         return;
       }
       setVerificationEmail(address);
