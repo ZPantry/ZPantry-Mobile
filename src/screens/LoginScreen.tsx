@@ -27,8 +27,6 @@ const fieldGlass = colors.input;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type AuthMode = "login" | "register" | "otp";
-// Email OTP is temporarily disabled: the backend trusts new accounts at sign-up. Set to true to restore the OTP step.
-const OTP_VERIFICATION_ENABLED = false;
 
 export default function LoginScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -159,13 +157,6 @@ export default function LoginScreen() {
     try {
       const address = email.trim();
       const response = await authApi.register({ fullName: fullName.trim(), email: address, password });
-      if (!OTP_VERIFICATION_ENABLED) {
-        // Account is already confirmed on the server; sign in directly with the credentials just entered.
-        const session = await authApi.login({ email: address, password });
-        await authStorage.markNewAccount(address);
-        await signIn(session, rememberMe);
-        return;
-      }
       setVerificationEmail(address);
       setEmail(address);
       setOtpCode("");
