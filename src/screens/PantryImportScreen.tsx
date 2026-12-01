@@ -3,7 +3,7 @@ import AppInput from "@/components/AppInput";
 import DateField from "@/components/DateField";
 import Text from "@/components/AppText";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { randomUUID } from "expo-crypto";
 import { ActivityIndicator, Image, Pressable, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -22,13 +22,10 @@ import { getIngredientQuantityStep } from "@/utils/ingredientQuantity";
 import AllergyConflictBanner, { isAllergyConflictMessage } from "@/components/AllergyConflictBanner";
 import { useQuotaWarning } from "@/hooks/useQuotaWarning";
 import { analyticsApi } from "@/api/analytics";
+import { profileApi, type FoodAllergen, allergens as allergenOptions } from "@/api/profile";
+import { canonicalUnit, defaultQuantityForUnit, unitOptions } from "@/utils/units";
 
 type Draft = ImportPreviewItem & { key: number; quantityText: string; unitText: string; quantityAutofilled: boolean; quantityTouched: boolean };
-const unitOptions = [
-  { value: "g", label: "g" }, { value: "kg", label: "kg" }, { value: "ml", label: "ml" },
-  { value: "l", label: "lít" }, { value: "cái", label: "cái" }, { value: "quả", label: "quả" },
-  { value: "hộp", label: "hộp" }, { value: "chai", label: "chai" }, { value: "gói", label: "gói" }
-] as const;
 
 function validQuantity(value: string) {
   const quantity = Number(value.replace(",", ".").trim());
@@ -74,6 +71,34 @@ export default function PantryImportScreen() {
   const [searchError, setSearchError] = useState("");
   const [searchRetry, setSearchRetry] = useState(0);
   const [attemptedConfirm, setAttemptedConfirm] = useState(false);
+  // Catalog and profile are loaded once when review starts; per-keystroke row changes must not refetch them.
+  const [catalog, setCatalog] = useState<Map<string, Ingredient>>(new Map());
+  const [userAllergies, setUserAllergies] = useState<FoodAllergen[]>([]);
+  const reviewing = rows !== null;
+  const hasResolvedRows = !!rows?.some(row => row.ingredientId);
+  useEffect(() => {
+    // Recognized rows only carry ids; photos and allergens come from the catalog.
+    if (!reviewing || !hasResolvedRows) return;
+    let active = true;
+    void ingredientsApi.all().then(items => {
+      if (active) setCatalog(new Map(items.map(i => [i.id, i])));
+    }).catch(() => { /* Rows fall back to a neutral icon; the server still checks allergens on save. */ });
+    return () => { active = false; };
+  }, [reviewing, hasResolvedRows]);
+  useEffect(() => {
+    if (!reviewing) return;
+    let active = true;
+    void profileApi.getCurrent().then(profile => {
+      if (active) setUserAllergies((profile?.allergies ?? []).filter((value): value is FoodAllergen => value !== "NO_ALLERGIES"));
+    }).catch(() => { /* Without the profile we cannot warn; the server still rejects allergens on save. */ });
+    return () => { active = false; };
+  }, [reviewing]);
+  // Allergens the user declared that this row's catalog ingredient contains.
+  const allergyConflicts = (row: Draft): FoodAllergen[] => {
+    const allergensOfIngredient = (row.ingredientId && catalog.get(row.ingredientId)?.allergens) || [];
+    return allergensOfIngredient.filter(allergen => userAllergies.includes(allergen));
+  };
+  const allergyLabel = (allergen: FoodAllergen) => allergenOptions.find(option => option.value === allergen)?.label ?? allergen;
   useEffect(() => {
     if (method !== "MENU") return;
     let active = true;
@@ -92,7 +117,7 @@ export default function PantryImportScreen() {
     if (!Array.isArray(result.items)) throw new Error("Kết quả không hợp lệ. Vui lòng thử lại.");
     setRows(result.items.map((r, key) => {
       const quantityAutofilled = r.quantity == null || r.quantity <= 0;
-      const unitText = r.unit || "";
+      const unitText = canonicalUnit(r.unit);
       return { ...r, key, quantityText: quantityAutofilled ? defaultQuantityForUnit(unitText) : String(r.quantity), unitText, quantityAutofilled, quantityTouched: false };
     }));
     setWarnings(result.warnings || []);
@@ -169,10 +194,14 @@ export default function PantryImportScreen() {
     if (!rows?.length || lock.current) return;
     setAttemptedConfirm(true);
     if (rows.some(row => !row.ingredientId || !validQuantity(row.quantityText) || !row.unitText.trim())) return;
+    if (rows.some(row => allergyConflicts(row).length > 0)) {
+      setError("Có nguyên liệu chứa chất gây dị ứng theo hồ sơ của bạn. Hãy bỏ hoặc đổi các dòng được đánh dấu đỏ trước khi lưu.");
+      return;
+    }
     lock.current = true; setBusy(true); setError("");
     try {
       confirmKey.current ??= randomUUID();
-      await pantryImportApi.confirm(rows.map((r) => ({ ingredientId: r.ingredientId || "", quantity: Number(r.quantityText.replace(",", ".")), unit: r.unitText.trim() })), analysisId, confirmKey.current);
+      await pantryImportApi.confirm(rows.map((r) => ({ ingredientId: r.ingredientId || "", quantity: Number(r.quantityText.replace(",", ".")), unit: canonicalUnit(r.unitText) })), analysisId, confirmKey.current);
       setRows(null); toast.show("Đã cập nhật nguyên liệu trong tủ.");
       navigation.popTo("Tabs", { screen: "Pantry" });
     } catch (e) { setError(getFriendlyErrorMessage(e, "Chưa lưu được. Bản chỉnh sửa vẫn được giữ lại.")); }
@@ -242,35 +271,35 @@ export default function PantryImportScreen() {
       {rows !== null ? <>
         <Text style={{ color: colors.text, fontSize: 21, fontWeight: "700" }}>Kiểm tra {rows.length} nguyên liệu</Text>
         <Text style={{ color: colors.muted, lineHeight: 22 }}>Kết quả có thể chưa chính xác. Chọn đúng nguyên liệu, số lượng và đơn vị; bỏ các dòng không cần lưu.</Text>
+        {rows.some(row => allergyConflicts(row).length > 0) ? <AllergyConflictBanner message={`${rows.filter(row => allergyConflicts(row).length > 0).length} nguyên liệu chứa chất gây dị ứng theo hồ sơ của bạn. Bỏ hoặc đổi các dòng màu đỏ trước khi lưu.`} /> : null}
         {rows.map((r) => {
           const pendingConfirmation = needsConfirmation(r);
           const quantityError = (attemptedConfirm || r.quantityTouched) && !validQuantity(r.quantityText);
           const unitError = attemptedConfirm && !r.unitText.trim();
-          return <View key={r.key} style={{ backgroundColor: pendingConfirmation ? "#FFFBEB" : colors.card, borderRadius: 16, borderWidth: 1, borderColor: pendingConfirmation ? "#FCD34D" : colors.line, padding: 16, gap: 12 }}>
-          <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
-            <View style={{ flex: 1, gap: 5 }}>
-              <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <Text style={{ color: colors.text, fontSize: 17, fontWeight: "700" }}>{r.rawName}</Text>
-                {pendingConfirmation ? <View style={{ borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: "#FEF3C7" }}>
-                  <Text style={{ color: "#B45309", fontSize: 12, fontWeight: "700" }}>Cần xác nhận</Text>
-                </View> : null}
-              </View>
-              <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>
-                {pendingConfirmation ? "Chưa tìm được nguyên liệu tương ứng trong danh mục. Hãy chọn nguyên liệu đúng." : `Đã chọn: ${r.canonicalIngredientName || r.rawName}`}
+          const thumbUri = r.ingredientId ? catalog.get(r.ingredientId)?.imageUrl : undefined;
+          const conflicts = allergyConflicts(r);
+          const allergic = conflicts.length > 0;
+          return <View key={r.key} accessibilityLabel={allergic ? `${r.canonicalIngredientName || r.rawName}, chứa chất gây dị ứng` : undefined}
+            style={{ backgroundColor: allergic ? colors.dangerSoft : colors.card, borderRadius: 16, borderWidth: allergic ? 2 : 1, borderColor: allergic ? colors.danger : pendingConfirmation ? colors.warning : colors.line, padding: 12, gap: 12 }}>
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+            <IngredientThumb uri={thumbUri} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} accessibilityLabel={pendingConfirmation ? `${r.rawName}, cần xác nhận` : `${r.canonicalIngredientName || r.rawName}, đã khớp`} style={{ color: colors.text, fontSize: 16, fontWeight: "700" }}>
+                {r.canonicalIngredientName || r.rawName}
               </Text>
             </View>
-            <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Bỏ ${r.rawName}`} onPress={() => { setRows((current) => current?.filter((x) => x.key !== r.key) ?? null); if (editing === r.key) setEditing(null); }} style={{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }}>
-              <MaterialCommunityIcons name="close" size={22} color={colors.muted} />
-            </Pressable>
+            {allergic ? <MaterialCommunityIcons name="alert-octagon" size={26} color={colors.danger} accessibilityLabel="Chất gây dị ứng" />
+              : <MaterialCommunityIcons name={pendingConfirmation ? "alert-circle" : "check-circle"} size={22} color={pendingConfirmation ? colors.warning : colors.success} />}
+            <IconButton icon={editing === r.key ? "magnify-close" : r.ingredientId ? "swap-horizontal" : "plus"} label={editing === r.key ? "Đóng tìm kiếm" : r.ingredientId ? `Đổi ${r.rawName}` : `Chọn nguyên liệu cho ${r.rawName}`} disabled={busy}
+              onPress={() => {
+                const opening = editing !== r.key;
+                setEditing(opening ? r.key : null);
+                // When catalog resolution failed, begin with Gemini's detected name so the user does
+                // not have to type it again before choosing the correct catalog ingredient.
+                setQuery(opening && !r.ingredientId && pendingConfirmation ? r.rawName : "");
+              }} />
+            <IconButton icon="close" label={`Bỏ ${r.rawName}`} disabled={busy} onPress={() => { setRows((current) => current?.filter((x) => x.key !== r.key) ?? null); if (editing === r.key) setEditing(null); }} />
           </View>
-          <Action soft label={editing === r.key ? "Đóng tìm kiếm" : r.ingredientId ? "Đổi nguyên liệu" : "Chọn nguyên liệu"} disabled={busy}
-            onPress={() => {
-              const opening = editing !== r.key;
-              setEditing(opening ? r.key : null);
-              // When catalog resolution failed, begin with Gemini's detected name so the user does
-              // not have to type it again before choosing the correct catalog ingredient.
-              setQuery(opening && !r.ingredientId && pendingConfirmation ? r.rawName : "");
-            }} />
           {editing === r.key ? <View style={{ gap: 10 }}>
             <AppInput accessibilityLabel="Tìm nguyên liệu" value={query} onChangeText={setQuery} placeholder="Tìm trong danh mục…" placeholderTextColor={colors.muted} style={inputStyle} editable={!busy} />
             {searching ? <ActivityIndicator color={colors.primary} /> : null}
@@ -279,24 +308,36 @@ export default function PantryImportScreen() {
             {matches.map((i) => <Pressable disabled={busy} key={i.id} onPress={() => {
               patchRow(r.key, {
                 ingredientId: i.id, canonicalIngredientName: i.name, resolverStatus: "RESOLVED", reviewRequired: false, flags: [],
-                unitText: i.unit || i.defaultUnit || "piece",
+                unitText: canonicalUnit(i.unit || i.defaultUnit || "piece"),
                 quantityText: String(getIngredientQuantityStep(i, i.unit || i.defaultUnit || "piece")),
                 quantityTouched: false
               });
               setEditing(null);
-            }} style={{ minHeight: 44, padding: 10, borderBottomWidth: 1, borderColor: colors.line }}>
-              <Text style={{ color: colors.text }}>{i.name} · đơn vị danh mục: {i.unit}</Text>
+            }} style={{ minHeight: 48, padding: 8, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 10, backgroundColor: colors.surface }}>
+              <IngredientThumb uri={i.imageUrl} size={40} />
+              <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontWeight: "600" }}>{i.name}</Text>
+              {(i.allergens ?? []).some(allergen => userAllergies.includes(allergen)) ? <MaterialCommunityIcons name="alert-octagon" size={20} color={colors.danger} accessibilityLabel="Chất gây dị ứng" /> : null}
+              <Text style={{ color: colors.muted, fontSize: 12 }}>{i.unit}</Text>
             </Pressable>)}
           </View> : null}
+          {allergic ? <View accessibilityRole="alert" style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 12, backgroundColor: colors.danger }}>
+            <MaterialCommunityIcons name="alert-octagon" size={20} color={colors.white} />
+            <Text style={{ flex: 1, color: colors.white, fontWeight: "700" }}>Dị ứng: {conflicts.map(allergyLabel).join(", ")}</Text>
+          </View> : null}
           <View style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ flex: 1, gap: 6 }}><Text style={{ color: colors.muted }}>Số lượng</Text><AppInput accessibilityLabel={`Số lượng ${r.rawName}`} editable={!busy} value={r.quantityText} onChangeText={(v) => patchRow(r.key, { quantityText: v })} onBlur={() => patchRow(r.key, { quantityTouched: true })} keyboardType="decimal-pad" style={{ ...inputStyle, borderColor: quantityError ? "#DC2626" : colors.line }} />
-              {quantityError ? <Text accessibilityRole="alert" style={{ color: "#DC2626", fontSize: 12 }}>Nhập số lượng lớn hơn 0 trước khi lưu.</Text> : null}</View>
+            <View style={{ flex: 1, gap: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <MaterialCommunityIcons name="scale" size={20} color={colors.primary} accessibilityLabel="Số lượng" />
+                <AppInput accessibilityLabel={`Số lượng ${r.rawName}`} editable={!busy} value={r.quantityText} onChangeText={(v) => patchRow(r.key, { quantityText: v })} onBlur={() => patchRow(r.key, { quantityTouched: true })} keyboardType="decimal-pad" style={{ ...inputStyle, flex: 1, borderColor: quantityError ? colors.danger : colors.line }} />
+              </View>
+              {quantityError ? <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 12 }}>Nhập số lượng lớn hơn 0 trước khi lưu.</Text> : null}
+            </View>
             <View style={{ flex: 1 }}><SelectField label={`Đơn vị ${r.rawName}`} displayLabel="Đơn vị" value={r.unitText} options={unitOptions} onValueChange={(value) => patchRow(r.key, { unitText: value })} disabled={busy} error={unitError ? "Chọn đơn vị trước khi lưu." : undefined} /></View>
           </View>
         </View>;
         })}
         <Text style={{ color: colors.primary, lineHeight: 22 }}>Nếu nguyên liệu đã có cùng đơn vị trong tủ, số lượng sẽ được cộng dồn. Khác đơn vị sẽ được lưu thành dòng riêng để không quy đổi sai. Bạn có thể đặt hạn sử dụng trong chi tiết tủ sau khi lưu.</Text>
-        <Action label={busy ? "Đang lưu…" : `Xác nhận lưu ${rows.length} nguyên liệu`} onPress={confirm} disabled={busy || !rows.length} />
+        <Action label={busy ? "Đang lưu…" : `Xác nhận lưu ${rows.length} nguyên liệu`} onPress={confirm} disabled={busy || !rows.length || rows.some(row => allergyConflicts(row).length > 0)} />
         <Action label="Chỉnh lại nguồn nhập" soft disabled={busy} onPress={() => { setRows(null); setEditing(null); setError(""); setWarnings([]); setAttemptedConfirm(false); }} />
       </> : null}
       {!imageMethod ? <Action soft label="Thêm thủ công" onPress={() => navigation.navigate("AddIngredient")} disabled={busy} /> : null}
@@ -307,11 +348,20 @@ function unknownReasonMessage(reason: string) {
   return ({ BLURRY: "Ảnh bị mờ, hãy chụp lại gần hơn.", TOO_DARK: "Ảnh quá tối, hãy thêm ánh sáng.", NO_FOOD: "Không thấy thực phẩm hoặc hóa đơn trong ảnh.", NOT_SUPPORTED: "Ảnh menu, công thức hoặc món đã nấu chưa được hỗ trợ.", UNCERTAIN: "Chưa nhận diện được loại ảnh, hãy chọn thủ công." } as Record<string, string>)[reason] || "Chưa nhận diện được ảnh.";
 }
 const inputStyle = { minHeight: 48, padding: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 12, color: colors.text };
-function defaultQuantityForUnit(unit: string) {
-  const normalized = unit.trim().toLowerCase();
-  return normalized === "g" || normalized === "gram" || normalized === "ml" ? "100" : "1";
+// Ingredient photo, or a neutral icon tile when the catalog has none (never a stock food photo).
+function IngredientThumb({ uri, size = 52 }: { uri?: string | null; size?: number }) {
+  if (uri) return <Image source={{ uri }} accessibilityIgnoresInvertColors style={{ width: size, height: size, borderRadius: 12, backgroundColor: colors.secondary }} />;
+  return <View style={{ width: size, height: size, borderRadius: 12, backgroundColor: colors.secondary, alignItems: "center", justifyContent: "center" }}>
+    <MaterialCommunityIcons name="food-variant" size={size * 0.46} color={colors.primary} />
+  </View>;
 }
-function Action({ label, onPress, disabled, soft }: { label: string; onPress: () => void; disabled?: boolean; soft?: boolean }) {
+function IconButton({ icon, label, onPress, disabled }: { icon: ComponentProps<typeof MaterialCommunityIcons>["name"]; label: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
+    style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.secondary, opacity: disabled ? 0.5 : 1 }}>
+    <MaterialCommunityIcons name={icon} size={20} color={colors.primaryDark} />
+  </Pressable>;
+}
+function Action({ label, onPress, disabled, soft }:{ label: string; onPress: () => void; disabled?: boolean; soft?: boolean }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={{ minHeight: 44, padding: 12, borderRadius: 12, alignItems: "center", backgroundColor: soft ? colors.card : colors.primary, borderWidth: 1, borderColor: colors.line, opacity: disabled ? 0.5 : 1 }}>
     <Text style={{ color: soft ? colors.text : colors.textDark, fontWeight: "600" }}>{label}</Text>
   </Pressable>;

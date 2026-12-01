@@ -1,22 +1,9 @@
 import type { Ingredient } from '@/api/ingredients';
+import { canonicalUnit } from '@/utils/units';
 
 /** Normalize for quantity logic and display; keep the API unit on the draft. */
 export function normalizeIngredientUnit(unit: string): string {
-  const normalized = unit.trim().toLowerCase();
-  switch (normalized) {
-    case 'g':
-    case 'gram':
-      return 'g';
-    case 'ml':
-    case 'milliliter':
-      return 'ml';
-    case 'piece':
-    case 'pieces':
-    case 'quả':
-      return 'piece';
-    default:
-      return normalized;
-  }
+  return canonicalUnit(unit);
 }
 
 export function getQuantityStep(unit: string): number {

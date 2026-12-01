@@ -4,6 +4,7 @@ import { recipesApi, type Recipe, type UploadFile } from "@/api/recipes";
 import type { TodayMenuItem } from "@/api/todayMenu";
 import { randomUUID } from "expo-crypto";
 import { appendUploadFile } from "@/api/uploadFile";
+import { canonicalUnit } from "@/utils/units";
 
 export type ImportSource = "RECEIPT" | "FOOD_IMAGE" | "AUTO";
 export type ImportMethod = ImportSource | "TEXT" | "MENU";
@@ -29,11 +30,11 @@ export function buildMenuPreview(meals: Array<{ recipe: Recipe; servingSize: num
     if (!recipe.ingredients?.length) throw new ApiError("Món " + recipe.name + " chưa có nguyên liệu. Chọn món khác hoặc thêm thủ công.", 400);
     for (const ingredient of recipe.ingredients) {
       const quantity = ingredient.quantity * servingSize / recipe.servingSize;
-      const unit = ingredient.unit?.trim() || "";
+      const unit = canonicalUnit(ingredient.unit);
       if (!ingredient.ingredientId || !Number.isFinite(quantity) || quantity <= 0 || !unit)
         throw new ApiError("Món " + recipe.name + " có nguyên liệu thiếu định lượng. Vui lòng kiểm tra công thức.", 400);
       const existing = items.get(ingredient.ingredientId);
-      if (existing && existing.unit?.toLowerCase() !== unit.toLowerCase())
+      if (existing && canonicalUnit(existing.unit) !== unit)
         throw new ApiError("Nguyên liệu " + ingredient.ingredientName + " dùng đơn vị khác nhau giữa các món. Hãy chọn từng món để kiểm tra và quy đổi trước khi lưu.", 400);
       if (existing) existing.quantity = (existing.quantity || 0) + quantity;
       else items.set(ingredient.ingredientId, {
@@ -52,7 +53,7 @@ export function validateImportItems(items: ImportItem[]) {
   for (const item of items) {
     if (!item.ingredientId || !Number.isFinite(item.quantity) || item.quantity < 0.0001 || !item.unit.trim() || item.unit.length > 50)
       throw new ApiError("Mỗi dòng cần nguyên liệu, số lượng lớn hơn 0 và đơn vị hợp lệ.", 400);
-    const lineKey = `${item.ingredientId}:${item.unit.trim().toLocaleLowerCase()}`;
+    const lineKey = `${item.ingredientId}:${canonicalUnit(item.unit)}`;
     if (lines.has(lineKey)) throw new ApiError("Có nguyên liệu bị trùng cùng đơn vị. Hãy gộp số lượng vào một dòng trước khi lưu.", 400);
     lines.add(lineKey);
   }
