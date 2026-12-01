@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { FlatList, Image, Pressable, View } from "react-native";
 import { useEffect, useState } from "react";
 import { recipesApi } from "@/api/recipes";
+import { ingredientsApi } from "@/api/ingredients";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { MealRecommendation } from "@/api/recommendations";
 import { colors } from "@/constants/colors";
@@ -19,6 +20,18 @@ function formatPercent(score: number) {
 
 export default function MealRecommendationResultsScreen({ route, navigation }: Props) {
   const [recommendations, setRecommendations] = useState(route.params.recommendations);
+  const [ingredientImages, setIngredientImages] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    // Pantry rows from the Home and Suggestion screens carry no image; ingredient photos live in the catalog.
+    const missing = route.params.pantryItems.some(item => !item.imageUrl && item.ingredientId);
+    if (!missing) return;
+    let active = true;
+    void ingredientsApi.all().then(catalog => {
+      if (!active) return;
+      setIngredientImages(new Map(catalog.filter(i => i.imageUrl).map(i => [i.id, i.imageUrl as string])));
+    }).catch(() => { /* Rows fall back to a neutral icon. */ });
+    return () => { active = false; };
+  }, [route.params.pantryItems]);
   useEffect(() => {
     let active = true;
     setRecommendations(route.params.recommendations);
@@ -71,7 +84,7 @@ export default function MealRecommendationResultsScreen({ route, navigation }: P
               </Text>
               <View style={{ gap: 10 }}>
                 {pantryItems.map((item) => (
-                  <IngredientSummaryRow key={item.id || item.ingredientId} item={item} />
+                  <IngredientSummaryRow key={item.id || item.ingredientId} item={{ ...item, imageUrl: item.imageUrl || ingredientImages.get(item.ingredientId) }} />
                 ))}
               </View>
             </View> : null}
@@ -100,7 +113,14 @@ function IngredientSummaryRow({ item }: { item: UsedIngredient }) {
 
   return (
     <View style={{ backgroundColor: colors.white, borderRadius: 12, padding: 10, flexDirection: "row", alignItems: "center", gap: 10 }}>
-      <Image source={{ uri: normalizeRemoteImageUrl(item.imageUrl || FALLBACK_FOOD_IMAGE_URL) }} style={{ width: 46, height: 46, borderRadius: 12, backgroundColor: colors.secondary }} />
+      {item.imageUrl ? (
+        <Image source={{ uri: normalizeRemoteImageUrl(item.imageUrl) }} style={{ width: 46, height: 46, borderRadius: 12, backgroundColor: colors.secondary }} />
+      ) : (
+        // No stock photo here: one generic food photo under every ingredient name was misleading.
+        <View style={{ width: 46, height: 46, borderRadius: 12, backgroundColor: colors.secondary, alignItems: "center", justifyContent: "center" }}>
+          <MaterialCommunityIcons name="food-variant" size={22} color={colors.primary} />
+        </View>
+      )}
       <View style={{ flex: 1 }}>
         <Text style={{ color: colors.textDark, fontSize: 14, fontWeight: "700" }} selectable>
           {item.name}

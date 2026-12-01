@@ -41,7 +41,10 @@ export default function AddIngredientScreen() {
   const lock = useRef(false);
   const load = useCallback(async () => {
     setLoading(true); setError("");
-    try { setIngredients(await ingredientsApi.all()); setLoaded(true); }
+    try {
+      setIngredients(await ingredientsApi.all());
+      setLoaded(true);
+    }
     catch (e) { setError(getFriendlyErrorMessage(e, "Chưa tải được danh mục.")); }
     finally { setLoading(false); }
   }, []);
