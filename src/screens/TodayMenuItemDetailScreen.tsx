@@ -239,8 +239,10 @@ export default function TodayMenuItemDetailScreen({ route, navigation }: Props) 
                         disabled={isCompleting || isCooked}
                         onPress={() => setRating(value)}
                         style={{
-                          width: 48,
-                          height: 48,
+                          flex: 1,
+                          minWidth: 0,
+                          maxWidth: 48,
+                          aspectRatio: 1,
                           borderRadius: 14,
                           alignItems: "center",
                           justifyContent: "center",

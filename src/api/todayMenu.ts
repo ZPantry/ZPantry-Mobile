@@ -140,7 +140,33 @@ async function findCookingLog(itemId: string): Promise<CookingLog | null> {
 }
 
 export const todayMenuApi = {
-  all(date: string) { return collectPages(page => todayMenuApi.list(date, page, 100)); },
+  async all(date: string): Promise<TodayMenuItem[]> {
+    const items = await collectPages(page => todayMenuApi.list(date, page, 100));
+    const isCooked = (item: TodayMenuItem) => ["cooked", "completed"].includes((item.status || "").toLowerCase());
+    const needsRecipeImage = items.filter(item => !item.imageUrl && (item.recipeId || item.mealId));
+    const needsCookingLog = items.some(isCooked);
+
+    // One paged read covers every cooked item; per-item lookups would repeat the whole history.
+    const [recipeEntries, cookingLogs] = await Promise.all([
+      Promise.all([...new Set(needsRecipeImage.map(item => (item.recipeId || item.mealId) as string))].map(async recipeId => {
+        try { return [recipeId, (await recipesApi.get(recipeId)).imageUrl] as const; }
+        catch { return [recipeId, null] as const; }
+      })),
+      needsCookingLog
+        ? collectPages(page => apiRequest<PaginatedResponse<CookingLog>>(`${endpoints.todayMenu.cookingLogs}?pageIndex=${page}&pageSize=100`, { auth: true })).catch(() => [] as CookingLog[])
+        : Promise.resolve([] as CookingLog[])
+    ]);
+    const recipeImages = new Map(recipeEntries);
+    const logImages = new Map(cookingLogs.filter(log => log.imageUrl).map(log => [log.todayMenuItemId, log.imageUrl as string]));
+
+    return items.map(item => {
+      const imageUrl = (isCooked(item) ? logImages.get(item.id) : undefined)
+        || item.imageUrl
+        || recipeImages.get((item.recipeId || item.mealId) as string)
+        || null;
+      return imageUrl === item.imageUrl ? item : { ...item, imageUrl };
+    });
+  },
   list(date: string, pageIndex = 1, pageSize = 20) {
     const query = new URLSearchParams({ date, pageIndex: String(pageIndex), pageSize: String(pageSize) });
     return apiRequest<PaginatedResponse<TodayMenuItem>>(`${endpoints.todayMenu.list}?${query.toString()}`, { auth: true });
